@@ -6,6 +6,7 @@
 #include "Input.h"
 #include "Logger.h"
 #include "StringUtility.h"
+#include "TextureManager.h"
 #include "../sprite/Sprite.h"
 #include "../sprite/SpriteCommon.h"
 #include <cassert>
@@ -120,6 +121,7 @@ void Engine::Initialize(HINSTANCE hInstance, int nCmdShow, DirectXManager* direc
     InitializeLog();
     winApp_.Initialize(hInstance, nCmdShow, WindowProc);
     directXManager_->Initialize(&winApp_, logStream_);
+    TextureManager::GetInstance()->Initialize(directXManager_);
     InitializePipeline();
     InitializeResources();
 
@@ -148,8 +150,33 @@ void Engine::Initialize(HINSTANCE hInstance, int nCmdShow, DirectXManager* direc
     debugCamera_.Initialize(input);
 
     // このプロジェクトではEngine::Initializeを最初のシーンの初期化として扱う。
-    sprite_ = new Sprite();
-    sprite_->Initialize();
+    constexpr uint32_t kSpriteCount = kNumInstance;
+    const std::string checkerTexturePath = "resources/uvChecker.png";
+    const std::string monsterBallTexturePath = "resources/monsterBall.png";
+    constexpr float kSpriteWidth = 256.0f;
+    constexpr float kSpriteHeight = 256.0f;
+    constexpr float kHorizontalOffset = 95.0f;
+    constexpr float kVerticalOffset = 44.0f;
+    constexpr float kFirstSpriteX = 40.0f;
+    constexpr float kFirstSpriteY = 16.0f;
+    TextureManager* textureManager = TextureManager::GetInstance();
+    const uint32_t checkerTextureIndex =
+        textureManager->GetTextureIndexByFilePath(checkerTexturePath);
+    const uint32_t monsterBallTextureIndex =
+        textureManager->GetTextureIndexByFilePath(monsterBallTexturePath);
+    for (uint32_t index = 0; index < kSpriteCount; ++index) {
+        Sprite* sprite = new Sprite();
+        const uint32_t textureIndex = (index % 2 == 0)
+            ? checkerTextureIndex
+            : monsterBallTextureIndex;
+        sprite->Initialize(spriteCommon_, textureIndex);
+        sprite->SetPosition({
+            kFirstSpriteX + static_cast<float>(index) * kHorizontalOffset,
+            kFirstSpriteY + static_cast<float>(index) * kVerticalOffset
+        });
+        sprite->SetSize({ kSpriteWidth, kSpriteHeight });
+        sprites_.push_back(sprite);
+    }
 }
 
 void Engine::InitializeLog() {
@@ -407,41 +434,12 @@ void Engine::InitializeResources() {
         }
     }
 
-    // 3. Sprite 頂点・インデックスリソース
-    vertexResourceSprite_ = directXManager_->CreateBufferResource(sizeof(VertexData) * 6);
-    vertexBufferViewSprite_.BufferLocation = vertexResourceSprite_->GetGPUVirtualAddress();
-    vertexBufferViewSprite_.SizeInBytes = sizeof(VertexData) * 6;
-    vertexBufferViewSprite_.StrideInBytes = sizeof(VertexData);
-
-    indexResourceSprite_ = directXManager_->CreateBufferResource(sizeof(uint32_t) * 6);
-    indexBufferViewSprite_.BufferLocation = indexResourceSprite_->GetGPUVirtualAddress();
-    indexBufferViewSprite_.SizeInBytes = sizeof(uint32_t) * 6;
-    indexBufferViewSprite_.Format = DXGI_FORMAT_R32_UINT;
-
-    VertexData* vertexDataSprite = nullptr;
-    vertexResourceSprite_->Map(0, nullptr, reinterpret_cast<void**>(&vertexDataSprite));
-    vertexDataSprite[0] = { { 0.0f, 360.0f, 0.0f, 1.0f }, { 0.0f, 1.0f }, { 0.0f, 0.0f, 1.0f } };
-    vertexDataSprite[1] = { { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } };
-    vertexDataSprite[2] = { { 640.0f, 360.0f, 0.0f, 1.0f }, { 1.0f, 1.0f }, { 0.0f, 0.0f, 1.0f } };
-    vertexDataSprite[3] = { { 640.0f, 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } };
-
-    uint32_t* indexDataSprite = nullptr;
-    indexResourceSprite_->Map(0, nullptr, reinterpret_cast<void**>(&indexDataSprite));
-    indexDataSprite[0] = 0; indexDataSprite[1] = 1; indexDataSprite[2] = 2;
-    indexDataSprite[3] = 1; indexDataSprite[4] = 3; indexDataSprite[5] = 2;
-
-    // 4. 定数バッファ
+    // 3. 定数バッファ
     materialResource_ = directXManager_->CreateBufferResource(sizeof(Material));
     materialResource_->Map(0, nullptr, reinterpret_cast<void**>(&materialData_));
     materialData_->color = { 1.0f, 1.0f, 1.0f, 1.0f };
     materialData_->enableLighting = true;
     materialData_->uvTransform = MakeIdentity4x4();
-
-    materialResourceSprite_ = directXManager_->CreateBufferResource(sizeof(Material));
-    materialResourceSprite_->Map(0, nullptr, reinterpret_cast<void**>(&materialDataSprite_));
-    materialDataSprite_->color = { 1.0f, 1.0f, 1.0f, 1.0f };
-    materialDataSprite_->enableLighting = false;
-    materialDataSprite_->uvTransform = MakeIdentity4x4();
 
     wvpResource_ = directXManager_->CreateBufferResource(sizeof(TransformationMatrix));
     wvpResource_->Map(0, nullptr, reinterpret_cast<void**>(&wvpData_));
@@ -459,11 +457,6 @@ void Engine::InitializeResources() {
         instancingData_[index].World = MakeIdentity4x4();
     }
 
-    transformationMatrixResourceSprite_ = directXManager_->CreateBufferResource(sizeof(TransformationMatrix));
-    transformationMatrixResourceSprite_->Map(0, nullptr, reinterpret_cast<void**>(&transformationMatrixDataSprite_));
-    transformationMatrixDataSprite_->wvp = MakeIdentity4x4();
-    transformationMatrixDataSprite_->World = MakeIdentity4x4();
-
     directionalLightResource_ = directXManager_->CreateBufferResource(sizeof(DirectionalLight));
     directionalLightResource_->Map(0, nullptr, reinterpret_cast<void**>(&directionalLightData_));
     directionalLightData_->color = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -474,90 +467,18 @@ void Engine::InitializeResources() {
     projectionMatrix_ = MakePerspectiveFovMatrix(0.45f, float(WinApp::kClientWidth) / float(WinApp::kClientHeight), 0.1f, 100.0f);
 
 
-    // 5. テクスチャ 1 転送
-    DirectX::ScratchImage mipImages = DirectXManager::LoadTexture("resources/uvChecker.png");
-    const DirectX::TexMetadata& metadata = mipImages.GetMetadata();
-    textureResource_ = directXManager_->CreateTextureResource(metadata);
-
-    std::vector<D3D12_SUBRESOURCE_DATA> subresources;
-    DirectX::PrepareUpload(directXManager_->GetDevice(), mipImages.GetImages(), mipImages.GetImageCount(), mipImages.GetMetadata(), subresources);
-    uint64_t intermediateSize = GetRequiredIntermediateSize(textureResource_.Get(), 0, UINT(subresources.size()));
-    ComPtr<ID3D12Resource> intermediateResource = directXManager_->CreateBufferResource(intermediateSize);
-
-    UpdateSubresources(directXManager_->GetCommandList(), textureResource_.Get(), intermediateResource.Get(), 0, 0, UINT(subresources.size()), subresources.data());
-
-    D3D12_RESOURCE_BARRIER barrier{};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = textureResource_.Get();
-    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_GENERIC_READ;
-    directXManager_->GetCommandList()->ResourceBarrier(1, &barrier);
-
-    directXManager_->GetCommandList()->Close();
-    ID3D12CommandList* commandLists[] = { directXManager_->GetCommandList() };
-    directXManager_->GetCommandQueue()->ExecuteCommandLists(1, commandLists);
-    directXManager_->GetFenceValue()++;
-    directXManager_->GetCommandQueue()->Signal(directXManager_->GetFence().Get(), directXManager_->GetFenceValue());
-    if (directXManager_->GetFence()->GetCompletedValue() < directXManager_->GetFenceValue()) {
-        directXManager_->GetFence()->SetEventOnCompletion(directXManager_->GetFenceValue(), directXManager_->GetFenceEvent());
-        WaitForSingleObject(directXManager_->GetFenceEvent(), INFINITE);
-    }
-    directXManager_->GetCommandAllocator()->Reset();
-    directXManager_->GetCommandList()->Reset(directXManager_->GetCommandAllocator().Get(), nullptr);
-
-    // SRV1 構築
-    D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-    srvDesc.Format = metadata.format;
-    srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    srvDesc.Texture2D.MipLevels = UINT(metadata.mipLevels);
-
-    D3D12_CPU_DESCRIPTOR_HANDLE textureSrvHandleCPU = directXManager_->GetSRVCPUDescriptorHandle(1);
-    textureSrvHandleGPU_ = directXManager_->GetSRVGPUDescriptorHandle(1);
-    directXManager_->GetDevice()->CreateShaderResourceView(textureResource_.Get(), &srvDesc, textureSrvHandleCPU);
-
-    // 7. テクスチャ 2 転送
-    DirectX::ScratchImage mipImages2 = DirectXManager::LoadTexture(modelData_.material.textureFilePath);
-    const DirectX::TexMetadata& metadata2 = mipImages2.GetMetadata();
-    textureResource2_ = directXManager_->CreateTextureResource(metadata2);
-
-    std::vector<D3D12_SUBRESOURCE_DATA> subresources2;
-    DirectX::PrepareUpload(directXManager_->GetDevice(), mipImages2.GetImages(), mipImages2.GetImageCount(), mipImages2.GetMetadata(), subresources2);
-    uint64_t intermediateSize2 = GetRequiredIntermediateSize(textureResource2_.Get(), 0, UINT(subresources2.size()));
-    ComPtr<ID3D12Resource> intermediateResource2 = directXManager_->CreateBufferResource(intermediateSize2);
-
-    UpdateSubresources(directXManager_->GetCommandList(), textureResource2_.Get(), intermediateResource2.Get(), 0, 0, UINT(subresources2.size()), subresources2.data());
-
-    D3D12_RESOURCE_BARRIER barrier2{};
-    barrier2.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier2.Transition.pResource = textureResource2_.Get();
-    barrier2.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier2.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-    barrier2.Transition.StateAfter = D3D12_RESOURCE_STATE_GENERIC_READ;
-    directXManager_->GetCommandList()->ResourceBarrier(1, &barrier2);
-
-    directXManager_->GetCommandList()->Close();
-    ID3D12CommandList* commandLists2[] = { directXManager_->GetCommandList() };
-    directXManager_->GetCommandQueue()->ExecuteCommandLists(1, commandLists2);
-    directXManager_->GetFenceValue()++;
-    directXManager_->GetCommandQueue()->Signal(directXManager_->GetFence().Get(), directXManager_->GetFenceValue());
-    if (directXManager_->GetFence()->GetCompletedValue() < directXManager_->GetFenceValue()) {
-        directXManager_->GetFence()->SetEventOnCompletion(directXManager_->GetFenceValue(), directXManager_->GetFenceEvent());
-        WaitForSingleObject(directXManager_->GetFenceEvent(), INFINITE);
-    }
-    directXManager_->GetCommandAllocator()->Reset();
-    directXManager_->GetCommandList()->Reset(directXManager_->GetCommandAllocator().Get(), nullptr);
-
-    D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc2{};
-    srvDesc2.Format = metadata2.format;
-    srvDesc2.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    srvDesc2.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    srvDesc2.Texture2D.MipLevels = UINT(metadata2.mipLevels);
-
-    D3D12_CPU_DESCRIPTOR_HANDLE textureSrvHandleCPU2 = directXManager_->GetSRVCPUDescriptorHandle(2);
-    textureSrvHandleGPU2_ = directXManager_->GetSRVGPUDescriptorHandle(2);
-    directXManager_->GetDevice()->CreateShaderResourceView(textureResource2_.Get(), &srvDesc2, textureSrvHandleCPU2);
+    // テクスチャ読み込みとSRV生成はTextureManagerに任せる。
+    TextureManager* textureManager = TextureManager::GetInstance();
+    const std::string spriteTexturePath = "resources/uvChecker.png";
+    const std::string modelTexturePath = modelData_.material.textureFilePath;
+    const std::string monsterBallTexturePath = "resources/monsterBall.png";
+    textureManager->LoadTexture(spriteTexturePath);
+    textureManager->LoadTexture(modelTexturePath);
+    textureManager->LoadTexture(monsterBallTexturePath);
+    textureSrvHandleGPU_ = textureManager->GetSrvHandleGPU(
+        textureManager->GetTextureIndexByFilePath(spriteTexturePath));
+    textureSrvHandleGPU2_ = textureManager->GetSrvHandleGPU(
+        textureManager->GetTextureIndexByFilePath(monsterBallTexturePath));
 
     D3D12_SHADER_RESOURCE_VIEW_DESC instancingSrvDesc{};
     instancingSrvDesc.Format = DXGI_FORMAT_UNKNOWN;
@@ -570,10 +491,11 @@ void Engine::InitializeResources() {
     instancingSrvDesc.Buffer.StructureByteStride =
         sizeof(TransformationMatrix);
 
+    const uint32_t instancingSrvIndex = DirectXManager::kMaxSRVCount - 1;
     D3D12_CPU_DESCRIPTOR_HANDLE instancingSrvHandleCPU =
-        directXManager_->GetSRVCPUDescriptorHandle(3);
+        directXManager_->GetSRVCPUDescriptorHandle(instancingSrvIndex);
     instancingSrvHandleGPU_ =
-        directXManager_->GetSRVGPUDescriptorHandle(3);
+        directXManager_->GetSRVGPUDescriptorHandle(instancingSrvIndex);
 
     directXManager_->GetDevice()->CreateShaderResourceView(
         instancingResource_.Get(),
@@ -594,6 +516,7 @@ void Engine::Run() {
 }
 
 void Engine::Update() {
+    Sprite* sprite = sprites_.front();
     const float kDeltaTime = 1.0f / 60.0f;
     if (updateParticles_) {
         for (uint32_t index = 0; index < kNumInstance; ++index) {
@@ -628,8 +551,14 @@ void Engine::Update() {
         materialData_->enableLighting = enableLightingBool ? 1 : 0;
     }
 
-    ImGui::ColorEdit4("colorSprite", &materialDataSprite_->color.x, ImGuiColorEditFlags_Uint8);
-    ImGui::DragFloat3("translateSprite", &transformSprite_.translate.x, 1.0f);
+    Vector4 spriteColor = sprite->GetColor();
+    if (ImGui::ColorEdit4("colorSprite", &spriteColor.x, ImGuiColorEditFlags_Uint8)) {
+        sprite->SetColor(spriteColor);
+    }
+    Vector2 spritePosition = sprite->GetPosition();
+    if (ImGui::DragFloat2("translateSprite", &spritePosition.x, 1.0f)) {
+        sprite->SetPosition(spritePosition);
+    }
     ImGui::Checkbox("useMonsterBall", &useMonsterBall_);
 
     ImGui::ColorEdit3("LightColor", &directionalLightData_->color.x, ImGuiColorEditFlags_Uint8);
@@ -670,7 +599,9 @@ void Engine::Update() {
 
 
     Matrix4x4 uvTransformMatrix = MakeAffineMatrix(uvTransformSprite_.scale, uvTransformSprite_.rotate, uvTransformSprite_.translate);
-    materialDataSprite_->uvTransform = uvTransformMatrix;
+    for (Sprite* sprite : sprites_) {
+        sprite->SetUVTransform(uvTransformMatrix);
+    }
 
     Matrix4x4 worldMatrix = MakeAffineMatrix(transform_.scale, transform_.rotate, transform_.translate);
     Matrix4x4 cameraMatrix = MakeAffineMatrix(cameraTransform_.scale, cameraTransform_.rotate, cameraTransform_.translate);
@@ -693,12 +624,33 @@ void Engine::Update() {
     wvpData_->wvp = Multiply(worldMatrix, Multiply(viewMatrix, projectionMatrix_));
     wvpData_->World = worldMatrix;
 
-    Matrix4x4 worldMatrixSprite = MakeAffineMatrix(transformSprite_.scale, transformSprite_.rotate, transformSprite_.translate);
-    Matrix4x4 viewMatrixSprite = MakeIdentity4x4();
-    Matrix4x4 projectionMatrixSprite = MakeOrthographicMatrix(0.0f, 0.0f, float(WinApp::kClientWidth), float(WinApp::kClientHeight), 0.0f, 100.0f);
-    
-    transformationMatrixDataSprite_->wvp = Multiply(worldMatrixSprite, Multiply(viewMatrixSprite, projectionMatrixSprite));
-    transformationMatrixDataSprite_->World = worldMatrixSprite;
+    // 動作確認用アニメーション。停止中だが、必要なときに有効化できるよう残しておく。
+    constexpr bool kEnableSpriteTestAnimation = false;
+    if (kEnableSpriteTestAnimation) {
+        Vector2 movingSpritePosition = sprite->GetPosition();
+        movingSpritePosition.x += 0.1f;
+        movingSpritePosition.y += 0.1f;
+        sprite->SetPosition(movingSpritePosition);
+
+        sprite->SetRotation(sprite->GetRotation() + 0.01f);
+
+        Vector4 animatedSpriteColor = sprite->GetColor();
+        animatedSpriteColor.x += 0.01f;
+        if (animatedSpriteColor.x > 1.0f) {
+            animatedSpriteColor.x -= 1.0f;
+        }
+        sprite->SetColor(animatedSpriteColor);
+
+        Vector2 spriteSize = sprite->GetSize();
+        spriteSize.x += 0.1f;
+        spriteSize.y += 0.1f;
+        sprite->SetSize(spriteSize);
+    }
+
+    // すべてのSpriteを個別に更新する。
+    for (Sprite* sprite : sprites_) {
+        sprite->Update();
+    }
    
 }
 
@@ -728,22 +680,7 @@ void Engine::Draw() {
         directXManager_->GetCommandList()->IASetVertexBuffers(0, 1, &vertexBufferViewSphere_);
         directXManager_->GetCommandList()->DrawInstanced(kNumSphereVertices_, 1, 0, 0);
     }
-    else {
-        // チェックが外れているときは 10個の板をインスタンシング描画（Particle PSO）
-        directXManager_->GetCommandList()->SetGraphicsRootSignature(particleRootSignature_.Get());
-        directXManager_->GetCommandList()->SetPipelineState(particlePipelineState_.Get());
-
-        directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(0, materialResource_->GetGPUVirtualAddress());
-        directXManager_->GetCommandList()->SetGraphicsRootDescriptorTable(1, instancingSrvHandleGPU_);
-        directXManager_->GetCommandList()->SetGraphicsRootDescriptorTable(2, useMonsterBall_ ? textureSrvHandleGPU2_ : textureSrvHandleGPU_);
-        directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(3, directionalLightResource_->GetGPUVirtualAddress());
-
-        directXManager_->GetCommandList()->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        directXManager_->GetCommandList()->IASetVertexBuffers(0, 1, &vertexBufferViewPlane_);
-
-        // 10インスタンス描画
-        directXManager_->GetCommandList()->DrawInstanced(static_cast<UINT>(modelData_.vertices.size()), kNumInstance, 0, 0);
-    }
+    // 10枚の板ポリはSpriteクラスの通常描画で表示する。
 
 #ifdef USE_IMGUI
     ImGui::Render();
@@ -751,15 +688,20 @@ void Engine::Draw() {
 #endif
 
     spriteCommon_->CommonDrawSetting();
-    // TODO: ここにSpriteごとのDraw呼び出しを並べる。
+    // Spriteごとの描画
+    for (Sprite* sprite : sprites_) {
+        sprite->Draw(directionalLightResource_->GetGPUVirtualAddress());
+    }
 
     directXManager_->PostDraw();
 }
 
 void Engine::Finalize() {
     // Spriteを先に解放し、利用する可能性のある共通部や基盤より長生きさせない。
-    delete sprite_;
-    sprite_ = nullptr;
+    for (Sprite* sprite : sprites_) {
+        delete sprite;
+    }
+    sprites_.clear();
     delete spriteCommon_;
     spriteCommon_ = nullptr;
 
@@ -771,6 +713,7 @@ void Engine::Finalize() {
 
     Logger::Log(logStream_, "Application Ended");
 
+    TextureManager::GetInstance()->Finalize();
     directXManager_->Finalize();
 
     winApp_.Finalize();

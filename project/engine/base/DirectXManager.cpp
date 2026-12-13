@@ -15,6 +15,8 @@
 
 using namespace Microsoft::WRL;
 
+const uint32_t DirectXManager::kMaxSRVCount = 512;
+
 #include <cassert>
 #include <cstdint>
 #include <format>
@@ -144,7 +146,7 @@ void DirectXManager::InitializeDescriptorHeaps() {
     descriptorSizeDSV_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
 
     rtvDescriptorHeap_ = CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 2, false);
-    srvDescriptorHeap_ = CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 128, true);
+    srvDescriptorHeap_ = CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kMaxSRVCount, true);
     dsvDescriptorHeap_ = CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1, false);
 }
 
@@ -431,24 +433,6 @@ ComPtr<ID3D12Resource> DirectXManager::CreateTextureResource(const DirectX::TexM
         IID_PPV_ARGS(&resource));
     assert(SUCCEEDED(hr));
     return resource;
-}
-
-DirectX::ScratchImage DirectXManager::LoadTexture(const std::string& filePath) {
-    std::wstring filePathW = StringUtility::ConvertString(filePath);
-    DirectX::ScratchImage image;
-    HRESULT hr = DirectX::LoadFromWICFile(filePathW.c_str(), DirectX::WIC_FLAGS_NONE, nullptr, image);
-    assert(SUCCEEDED(hr));
-
-    DirectX::ScratchImage mipImages;
-    hr = DirectX::GenerateMipMaps(
-        image.GetImages(),
-        image.GetImageCount(),
-        image.GetMetadata(),
-        DirectX::TEX_FILTER_DEFAULT,
-        4,
-        mipImages);
-    assert(SUCCEEDED(hr));
-    return mipImages;
 }
 
 void DirectXManager::Finalize() {

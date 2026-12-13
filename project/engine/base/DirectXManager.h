@@ -16,6 +16,8 @@
 
 class DirectXManager {
 public:
+    static const uint32_t kMaxSRVCount;
+
     void Initialize(WinApp* winApp, std::ofstream& logStream);
     void Finalize();
     void PreDraw();
@@ -23,8 +25,6 @@ public:
     Microsoft::WRL::ComPtr<IDxcBlob> CompileShader(const std::wstring& filePath, const wchar_t* profile);
     Microsoft::WRL::ComPtr<ID3D12Resource> CreateBufferResource(size_t sizeInBytes);
     Microsoft::WRL::ComPtr<ID3D12Resource> CreateTextureResource(const DirectX::TexMetadata& metadata);
-    static DirectX::ScratchImage LoadTexture(const std::string& filePath);
-
     ID3D12Device* GetDevice() const { return device_.Get(); }
     Microsoft::WRL::ComPtr<ID3D12CommandQueue>& GetCommandQueue() { return commandQueue_; }
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator>& GetCommandAllocator() { return commandAllocator_; }

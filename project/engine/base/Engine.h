@@ -131,12 +131,10 @@ private:
     ComPtr<ID3D12Resource> directionalLightResource_;
     DirectionalLight* directionalLightData_ = nullptr;
 
-    ComPtr<ID3D12Resource> textureResource_;
     D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU_{};
 
     D3D12_GPU_DESCRIPTOR_HANDLE instancingSrvHandleGPU_{};
 
-    ComPtr<ID3D12Resource> textureResource2_;
     D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU2_{};
 
     // ゲーム状態・UI制御用変数
@@ -155,7 +153,7 @@ private:
     SoundData soundData1;
 
     Input* input = nullptr;
-    Sprite* sprite_ = nullptr;
+    std::vector<Sprite*> sprites_;
     SpriteCommon* spriteCommon_ = nullptr;
 
     DebugCamera debugCamera_;

@@ -98,7 +98,8 @@ void SpriteCommon::CreateGraphicsPipelineState() {
 	blendDesc.RenderTarget[0].DestBlendAlpha = D3D12_BLEND_ZERO;
 
 	D3D12_RASTERIZER_DESC rasterizerDesc{};
-	rasterizerDesc.CullMode = D3D12_CULL_MODE_BACK;
+	// Spriteは左右反転などで頂点の向きが変わっても描画できるよう背面カリングしない。
+	rasterizerDesc.CullMode = D3D12_CULL_MODE_NONE;
 	rasterizerDesc.FillMode = D3D12_FILL_MODE_SOLID;
 
 	auto vertexShaderBlob = directXManager_->CompileShader(L"resources/shaders/Object3d.VS.hlsl", L"vs_6_0");

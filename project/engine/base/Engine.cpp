@@ -9,6 +9,8 @@
 #include "TextureManager.h"
 #include "../sprite/Sprite.h"
 #include "../sprite/SpriteCommon.h"
+#include "../object3d/Object3d.h"
+#include "../object3d/object3dCommon.h"
 #include <cassert>
 #include <chrono>
 #include <dbghelp.h>
@@ -128,6 +130,10 @@ void Engine::Initialize(HINSTANCE hInstance, int nCmdShow, DirectXManager* direc
     // DirectXを含む基盤の準備後に、共有Sprite機能を初期化する。
     spriteCommon_->Initialize(directXManager_);
 
+    // 3D描画の共通部はシーンに依存しない基盤システムとして初期化する。
+    object3dCommon_ = new Object3dCommon();
+    object3dCommon_->Initialize();
+
     // ParticleのTransformと速度を初期化する
     for (uint32_t index = 0; index < kNumInstance; ++index) {
         particles[index].transform.scale = { 1.0f, 1.0f, 1.0f };
@@ -150,6 +156,9 @@ void Engine::Initialize(HINSTANCE hInstance, int nCmdShow, DirectXManager* direc
     debugCamera_.Initialize(input);
 
     // このプロジェクトではEngine::Initializeを最初のシーンの初期化として扱う。
+    object3d_ = new Object3d();
+    object3d_->Initialize();
+
     constexpr uint32_t kSpriteCount = kNumInstance;
     const std::string checkerTexturePath = "resources/uvChecker.png";
     const std::string monsterBallTexturePath = "resources/monsterBall.png";
@@ -697,6 +706,13 @@ void Engine::Draw() {
 }
 
 void Engine::Finalize() {
+    // 個別オブジェクトを先に破棄し、依存先の共通部を後から破棄する。
+    delete object3d_;
+    object3d_ = nullptr;
+
+    delete object3dCommon_;
+    object3dCommon_ = nullptr;
+
     // Spriteを先に解放し、利用する可能性のある共通部や基盤より長生きさせない。
     for (Sprite* sprite : sprites_) {
         delete sprite;

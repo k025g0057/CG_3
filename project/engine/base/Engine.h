@@ -21,6 +21,8 @@ using Microsoft::WRL::ComPtr;
 class Input;
 class Sprite;
 class SpriteCommon;
+class Object3d;
+class Object3dCommon;
 
 struct Material {
     Vector4 color;
@@ -155,6 +157,8 @@ private:
     Input* input = nullptr;
     std::vector<Sprite*> sprites_;
     SpriteCommon* spriteCommon_ = nullptr;
+    Object3dCommon* object3dCommon_ = nullptr;
+    Object3d* object3d_ = nullptr;
 
     DebugCamera debugCamera_;
 

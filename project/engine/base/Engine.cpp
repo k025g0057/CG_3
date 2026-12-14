@@ -132,7 +132,7 @@ void Engine::Initialize(HINSTANCE hInstance, int nCmdShow, DirectXManager* direc
 
     // 3D描画の共通部はシーンに依存しない基盤システムとして初期化する。
     object3dCommon_ = new Object3dCommon();
-    object3dCommon_->Initialize();
+    object3dCommon_->Initialize(directXManager_);
 
     // ParticleのTransformと速度を初期化する
     for (uint32_t index = 0; index < kNumInstance; ++index) {
@@ -665,6 +665,8 @@ void Engine::Update() {
 
 void Engine::Draw() {
     directXManager_->PreDraw();
+
+    object3dCommon_->CommonDrawSetting(); 
 
     directXManager_->GetCommandList()->SetGraphicsRootSignature(rootSignature_.Get());
     directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(0, materialResource_->GetGPUVirtualAddress());

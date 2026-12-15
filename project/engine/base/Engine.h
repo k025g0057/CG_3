@@ -24,13 +24,6 @@ class SpriteCommon;
 class Object3d;
 class Object3dCommon;
 
-struct Material {
-    Vector4 color;
-    int32_t enableLighting;
-    float padding[3];
-    Matrix4x4 uvTransform;
-};
-
 struct TransformationMatrix {
     Matrix4x4 wvp;
     Matrix4x4 World;
@@ -45,21 +38,6 @@ struct VertexData {
     Vector4 position;
     Vector2 texcoord;
     Vector3 normal;
-};
-
-struct DirectionalLight {
-    Vector4 color;
-    Vector3 direction;
-    float intensity;
-};
-
-struct MaterialData {
-    std::string textureFilePath;
-};
-
-struct ModelData {
-    std::vector<VertexData> vertices;
-    MaterialData material;
 };
 
 class Engine {
@@ -91,11 +69,6 @@ private:
     void Update();
     void Draw();
 
-    // ヘルパー関数
-    
-    ModelData LoadObjFile(const std::string& directoryPath, const std::string& filename);
-    MaterialData LoadMaterialTemplateFile(const std::string& directoryPath, const std::string& filename);
-
 private:
     // ウィンドウ関連
     WinApp winApp_;
@@ -110,28 +83,15 @@ private:
     ComPtr<ID3D12PipelineState> graphicsPipelineState_;
 
     // 描画リソース・状態
-    ModelData modelData_;
-    ComPtr<ID3D12Resource> vertexResourcePlane_;
-    D3D12_VERTEX_BUFFER_VIEW vertexBufferViewPlane_{};
-
     ComPtr<ID3D12Resource> vertexResourceSphere_;
     D3D12_VERTEX_BUFFER_VIEW vertexBufferViewSphere_{};
     uint32_t kNumSphereVertices_ = 0;
-
-    ComPtr<ID3D12Resource> materialResource_;
-    Material* materialData_ = nullptr;
-
-    ComPtr<ID3D12Resource> wvpResource_;
-    TransformationMatrix* wvpData_ = nullptr;
 
     ComPtr<ID3D12Resource> instancingResource_;
     TransformationMatrix* instancingData_ = nullptr;
 
     static constexpr uint32_t kNumInstance = 10;
     Particle particles[kNumInstance]{};
-
-    ComPtr<ID3D12Resource> directionalLightResource_;
-    DirectionalLight* directionalLightData_ = nullptr;
 
     D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU_{};
 
@@ -140,11 +100,7 @@ private:
     D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU2_{};
 
     // ゲーム状態・UI制御用変数
-    Transform transform_{ {1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f} };
-    Transform cameraTransform_{ {1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -5.0f} };
     Transform uvTransformSprite_{ {1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f} };
-    Vector3 cameraRotateDeg_ = { 0.0f, 0.0f, 0.0f };
-    Vector3 modelRotateDeg_ = { 0.0f, 0.0f, 0.0f };
     Matrix4x4 projectionMatrix_{};
 
     bool drawSphere_ = false;

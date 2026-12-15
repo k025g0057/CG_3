@@ -124,15 +124,18 @@ void Engine::Initialize(HINSTANCE hInstance, int nCmdShow, DirectXManager* direc
     winApp_.Initialize(hInstance, nCmdShow, WindowProc);
     directXManager_->Initialize(&winApp_, logStream_);
     TextureManager::GetInstance()->Initialize(directXManager_);
+
+    // 3D共通部とObject3dを先に初期化し、モデルデータを読み込む。
+    object3dCommon_ = new Object3dCommon();
+    object3dCommon_->Initialize(directXManager_);
+    object3d_ = new Object3d();
+    object3d_->Initialize(object3dCommon_);
+
     InitializePipeline();
     InitializeResources();
 
     // DirectXを含む基盤の準備後に、共有Sprite機能を初期化する。
     spriteCommon_->Initialize(directXManager_);
-
-    // 3D描画の共通部はシーンに依存しない基盤システムとして初期化する。
-    object3dCommon_ = new Object3dCommon();
-    object3dCommon_->Initialize(directXManager_);
 
     // ParticleのTransformと速度を初期化する
     for (uint32_t index = 0; index < kNumInstance; ++index) {
@@ -155,33 +158,20 @@ void Engine::Initialize(HINSTANCE hInstance, int nCmdShow, DirectXManager* direc
     input->Initialize(&winApp_);
     debugCamera_.Initialize(input);
 
-    // このプロジェクトではEngine::Initializeを最初のシーンの初期化として扱う。
-    object3d_ = new Object3d();
-    object3d_->Initialize();
-
-    constexpr uint32_t kSpriteCount = kNumInstance;
+    constexpr uint32_t kSpriteCount = 1;
     const std::string checkerTexturePath = "resources/uvChecker.png";
-    const std::string monsterBallTexturePath = "resources/monsterBall.png";
-    constexpr float kSpriteWidth = 256.0f;
-    constexpr float kSpriteHeight = 256.0f;
-    constexpr float kHorizontalOffset = 95.0f;
-    constexpr float kVerticalOffset = 44.0f;
-    constexpr float kFirstSpriteX = 40.0f;
-    constexpr float kFirstSpriteY = 16.0f;
+    constexpr float kSpriteWidth = 512.0f;
+    constexpr float kSpriteHeight = 512.0f;
+    constexpr float kSpriteMargin = 16.0f;
     TextureManager* textureManager = TextureManager::GetInstance();
     const uint32_t checkerTextureIndex =
         textureManager->GetTextureIndexByFilePath(checkerTexturePath);
-    const uint32_t monsterBallTextureIndex =
-        textureManager->GetTextureIndexByFilePath(monsterBallTexturePath);
     for (uint32_t index = 0; index < kSpriteCount; ++index) {
         Sprite* sprite = new Sprite();
-        const uint32_t textureIndex = (index % 2 == 0)
-            ? checkerTextureIndex
-            : monsterBallTextureIndex;
-        sprite->Initialize(spriteCommon_, textureIndex);
+        sprite->Initialize(spriteCommon_, checkerTextureIndex);
         sprite->SetPosition({
-            kFirstSpriteX + static_cast<float>(index) * kHorizontalOffset,
-            kFirstSpriteY + static_cast<float>(index) * kVerticalOffset
+            kSpriteMargin,
+            kSpriteMargin
         });
         sprite->SetSize({ kSpriteWidth, kSpriteHeight });
         sprites_.push_back(sprite);
@@ -338,7 +328,8 @@ void Engine::InitializePipeline() {
     blendDesc.RenderTarget[0].DestBlendAlpha = D3D12_BLEND_ZERO;
 
     D3D12_RASTERIZER_DESC rasterizerDesc{};
-    rasterizerDesc.CullMode = D3D12_CULL_MODE_BACK;
+    // 回転する板ポリを裏側から見たときも描画する。
+    rasterizerDesc.CullMode = D3D12_CULL_MODE_NONE;
     rasterizerDesc.FillMode = D3D12_FILL_MODE_SOLID;
 
     ComPtr<IDxcBlob> vertexShaderBlob = directXManager_->CompileShader(L"resources/shaders/Object3d.VS.hlsl", L"vs_6_0");
@@ -385,24 +376,6 @@ void Engine::InitializePipeline() {
 }
 
 void Engine::InitializeResources() {
-    // 1. Plane モデル読み込み
-    modelData_ = LoadObjFile("resources", "plane.obj"); //modelData_ = LoadObjFile("resources/fence", "fence.obj");フェンスだったらこっちに変える
-    vertexResourcePlane_ = directXManager_->CreateBufferResource(sizeof(VertexData) * modelData_.vertices.size());
-    vertexBufferViewPlane_.BufferLocation = vertexResourcePlane_->GetGPUVirtualAddress();
-    vertexBufferViewPlane_.SizeInBytes = UINT(sizeof(VertexData) * modelData_.vertices.size());
-    vertexBufferViewPlane_.StrideInBytes = sizeof(VertexData);
-
-    for (VertexData& vertex : modelData_.vertices) {
-        vertex.position.x *= -1.0f;
-        vertex.position.z *= -1.0f;
-        vertex.normal.x *= -1.0f;
-        vertex.normal.z *= -1.0f;
-    }
-
-    VertexData* vertexDataPlane = nullptr;
-    vertexResourcePlane_->Map(0, nullptr, reinterpret_cast<void**>(&vertexDataPlane));
-    std::memcpy(vertexDataPlane, modelData_.vertices.data(), sizeof(VertexData) * modelData_.vertices.size());
-
     // 2. Sphere 頂点生成
     const uint32_t kSubdivision = 64;
     kNumSphereVertices_ = kSubdivision * kSubdivision * 6;
@@ -443,18 +416,6 @@ void Engine::InitializeResources() {
         }
     }
 
-    // 3. 定数バッファ
-    materialResource_ = directXManager_->CreateBufferResource(sizeof(Material));
-    materialResource_->Map(0, nullptr, reinterpret_cast<void**>(&materialData_));
-    materialData_->color = { 1.0f, 1.0f, 1.0f, 1.0f };
-    materialData_->enableLighting = true;
-    materialData_->uvTransform = MakeIdentity4x4();
-
-    wvpResource_ = directXManager_->CreateBufferResource(sizeof(TransformationMatrix));
-    wvpResource_->Map(0, nullptr, reinterpret_cast<void**>(&wvpData_));
-    wvpData_->wvp = MakeIdentity4x4();
-    wvpData_->World = MakeIdentity4x4();
-
     instancingResource_ =
         directXManager_->CreateBufferResource(sizeof(TransformationMatrix) * kNumInstance);
 
@@ -466,12 +427,6 @@ void Engine::InitializeResources() {
         instancingData_[index].World = MakeIdentity4x4();
     }
 
-    directionalLightResource_ = directXManager_->CreateBufferResource(sizeof(DirectionalLight));
-    directionalLightResource_->Map(0, nullptr, reinterpret_cast<void**>(&directionalLightData_));
-    directionalLightData_->color = { 1.0f, 1.0f, 1.0f, 1.0f };
-    directionalLightData_->direction = { 0.0f, -1.0f, 0.0f };
-    directionalLightData_->intensity = 2.0f;
-
     // Projection
     projectionMatrix_ = MakePerspectiveFovMatrix(0.45f, float(WinApp::kClientWidth) / float(WinApp::kClientHeight), 0.1f, 100.0f);
 
@@ -479,10 +434,8 @@ void Engine::InitializeResources() {
     // テクスチャ読み込みとSRV生成はTextureManagerに任せる。
     TextureManager* textureManager = TextureManager::GetInstance();
     const std::string spriteTexturePath = "resources/uvChecker.png";
-    const std::string modelTexturePath = modelData_.material.textureFilePath;
     const std::string monsterBallTexturePath = "resources/monsterBall.png";
     textureManager->LoadTexture(spriteTexturePath);
-    textureManager->LoadTexture(modelTexturePath);
     textureManager->LoadTexture(monsterBallTexturePath);
     textureSrvHandleGPU_ = textureManager->GetSrvHandleGPU(
         textureManager->GetTextureIndexByFilePath(spriteTexturePath));
@@ -553,11 +506,14 @@ void Engine::Update() {
     ImGui::Checkbox("Update", &updateParticles_);
    
 
-    ImGui::ColorEdit4("color", &materialData_->color.x, ImGuiColorEditFlags_Uint8);
+    ImGui::ColorEdit4(
+        "color", &object3d_->GetMaterialData()->color.x,
+        ImGuiColorEditFlags_Uint8);
 
-    bool enableLightingBool = (materialData_->enableLighting != 0);
+    bool enableLightingBool =
+        (object3d_->GetMaterialData()->enableLighting != 0);
     if (ImGui::Checkbox("enableLighting", &enableLightingBool)) {
-        materialData_->enableLighting = enableLightingBool ? 1 : 0;
+        object3d_->GetMaterialData()->enableLighting = enableLightingBool ? 1 : 0;
     }
 
     Vector4 spriteColor = sprite->GetColor();
@@ -570,20 +526,21 @@ void Engine::Update() {
     }
     ImGui::Checkbox("useMonsterBall", &useMonsterBall_);
 
-    ImGui::ColorEdit3("LightColor", &directionalLightData_->color.x, ImGuiColorEditFlags_Uint8);
-    if (ImGui::DragFloat3("LightDirection", &directionalLightData_->direction.x, 0.01f, -1.0f, 1.0f)) {
+    Object3d::DirectionalLight* directionalLight = object3d_->GetDirectionalLightData();
+    ImGui::ColorEdit3("LightColor", &directionalLight->color.x, ImGuiColorEditFlags_Uint8);
+    if (ImGui::DragFloat3("LightDirection", &directionalLight->direction.x, 0.01f, -1.0f, 1.0f)) {
         float length = std::sqrt(
-            directionalLightData_->direction.x * directionalLightData_->direction.x +
-            directionalLightData_->direction.y * directionalLightData_->direction.y +
-            directionalLightData_->direction.z * directionalLightData_->direction.z
+            directionalLight->direction.x * directionalLight->direction.x +
+            directionalLight->direction.y * directionalLight->direction.y +
+            directionalLight->direction.z * directionalLight->direction.z
         );
         if (length > 0.0f) {
-            directionalLightData_->direction.x /= length;
-            directionalLightData_->direction.y /= length;
-            directionalLightData_->direction.z /= length;
+            directionalLight->direction.x /= length;
+            directionalLight->direction.y /= length;
+            directionalLight->direction.z /= length;
         }
     }
-    ImGui::DragFloat("Intensity", &directionalLightData_->intensity, 0.01f, 0.0f, 10.0f);
+    ImGui::DragFloat("Intensity", &directionalLight->intensity, 0.01f, 0.0f, 10.0f);
 
     ImGui::DragFloat2("UVTranslate", &uvTransformSprite_.translate.x, 0.01f, -10.0f, 10.0f);
     ImGui::DragFloat2("UVScale", &uvTransformSprite_.scale.x, 0.01f, -10.0f, 10.0f);
@@ -595,13 +552,6 @@ void Engine::Update() {
 
     ImGui::End();
 
-    cameraTransform_.rotate.x = cameraRotateDeg_.x * (std::numbers::pi_v<float> / 180.0f);
-    cameraTransform_.rotate.y = cameraRotateDeg_.y * (std::numbers::pi_v<float> / 180.0f);
-    cameraTransform_.rotate.z = cameraRotateDeg_.z * (std::numbers::pi_v<float> / 180.0f);
-
-    transform_.rotate.x = modelRotateDeg_.x * (std::numbers::pi_v<float> / 180.0f);
-    transform_.rotate.y = modelRotateDeg_.y * (std::numbers::pi_v<float> / 180.0f);
-    transform_.rotate.z = modelRotateDeg_.z * (std::numbers::pi_v<float> / 180.0f);
 #endif
 
     debugCamera_.Update();
@@ -612,9 +562,9 @@ void Engine::Update() {
         sprite->SetUVTransform(uvTransformMatrix);
     }
 
-    Matrix4x4 worldMatrix = MakeAffineMatrix(transform_.scale, transform_.rotate, transform_.translate);
-    Matrix4x4 cameraMatrix = MakeAffineMatrix(cameraTransform_.scale, cameraTransform_.rotate, cameraTransform_.translate);
     Matrix4x4 viewMatrix = debugCamera_.GetViewMatrix();
+
+    object3d_->Update(projectionMatrix_);
 
     for (uint32_t index = 0; index < kNumInstance; ++index) {
         Matrix4x4 worldMatrix = MakeAffineMatrix(
@@ -629,9 +579,6 @@ void Engine::Update() {
         instancingData_[index].wvp = worldViewProjectionMatrix;
         instancingData_[index].World = worldMatrix;
     }
-
-    wvpData_->wvp = Multiply(worldMatrix, Multiply(viewMatrix, projectionMatrix_));
-    wvpData_->World = worldMatrix;
 
     // 動作確認用アニメーション。停止中だが、必要なときに有効化できるよう残しておく。
     constexpr bool kEnableSpriteTestAnimation = false;
@@ -665,27 +612,24 @@ void Engine::Update() {
 
 void Engine::Draw() {
     directXManager_->PreDraw();
-
-    object3dCommon_->CommonDrawSetting(); 
-
     directXManager_->GetCommandList()->SetGraphicsRootSignature(rootSignature_.Get());
-    directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(0, materialResource_->GetGPUVirtualAddress());
-    directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(1, wvpResource_->GetGPUVirtualAddress());
-    directXManager_->GetCommandList()->SetGraphicsRootDescriptorTable(2, useMonsterBall_ ? textureSrvHandleGPU2_ : textureSrvHandleGPU_);
-    directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(3, directionalLightResource_->GetGPUVirtualAddress());
-
     directXManager_->GetCommandList()->SetPipelineState(graphicsPipelineState_.Get());
-    directXManager_->GetCommandList()->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+    // Object3dが自身の頂点・マテリアル・テクスチャを設定してモデルを描画する。
+    object3d_->Draw();
 
     if (drawSphere_) {
         // チェックが入っているときは球を描画（通常PSO）
         directXManager_->GetCommandList()->SetGraphicsRootSignature(rootSignature_.Get());
         directXManager_->GetCommandList()->SetPipelineState(graphicsPipelineState_.Get());
 
-        directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(0, materialResource_->GetGPUVirtualAddress());
-        directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(1, wvpResource_->GetGPUVirtualAddress());
+        directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(
+            0, object3d_->GetMaterialGPUAddress());
+        directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(
+            1, object3d_->GetTransformationMatrixGPUAddress());
         directXManager_->GetCommandList()->SetGraphicsRootDescriptorTable(2, useMonsterBall_ ? textureSrvHandleGPU2_ : textureSrvHandleGPU_);
-        directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(3, directionalLightResource_->GetGPUVirtualAddress());
+        directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(
+            3, object3d_->GetDirectionalLightGPUAddress());
 
         directXManager_->GetCommandList()->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         directXManager_->GetCommandList()->IASetVertexBuffers(0, 1, &vertexBufferViewSphere_);
@@ -701,7 +645,7 @@ void Engine::Draw() {
     spriteCommon_->CommonDrawSetting();
     // Spriteごとの描画
     for (Sprite* sprite : sprites_) {
-        sprite->Draw(directionalLightResource_->GetGPUVirtualAddress());
+        sprite->Draw(object3d_->GetDirectionalLightGPUAddress());
     }
 
     directXManager_->PostDraw();
@@ -735,91 +679,4 @@ void Engine::Finalize() {
     directXManager_->Finalize();
 
     winApp_.Finalize();
-}
-
-// 内部ヘルパー関数の実装
-MaterialData Engine::LoadMaterialTemplateFile(const std::string& directoryPath, const std::string& filename) {
-    MaterialData materialData;
-    std::string line;
-    std::ifstream file(directoryPath + "/" + filename);
-    assert(file.is_open());
-
-    while (std::getline(file, line)) {
-        std::string identifier;
-        std::istringstream s(line);
-        s >> identifier;
-
-        if (identifier == "map_Kd") {
-            std::string textureFilename;
-            s >> textureFilename;
-            materialData.textureFilePath = directoryPath + "/" + textureFilename;
-        }
-    }
-    return materialData;
-}
-
-ModelData Engine::LoadObjFile(const std::string& directoryPath, const std::string& filename) {
-    ModelData modelData;
-    std::vector<Vector4> positions;
-    std::vector<Vector3> normals;
-    std::vector<Vector2> texcoords;
-    std::string line;
-
-    std::ifstream file(directoryPath + "/" + filename);
-    assert(file.is_open());
-
-    while (std::getline(file, line)) {
-        std::string identifier;
-        std::istringstream s(line);
-        s >> identifier;
-
-        if (identifier == "mtllib") {
-            std::string materialFilename;
-            s >> materialFilename;
-            modelData.material = LoadMaterialTemplateFile(directoryPath, materialFilename);
-        }
-        else if (identifier == "v") {
-            Vector4 position;
-            s >> position.x >> position.y >> position.z;
-            position.w = 1.0f;
-            positions.push_back(position);
-        }
-        else if (identifier == "vt") {
-            Vector2 texcoord;
-            s >> texcoord.x >> texcoord.y;
-            texcoord.y = 1.0f - texcoord.y;
-            texcoords.push_back(texcoord);
-        }
-        else if (identifier == "vn") {
-            Vector3 normal;
-            s >> normal.x >> normal.y >> normal.z;
-            normals.push_back(normal);
-        }
-        else if (identifier == "f") {
-            VertexData triangle[3];
-            for (int32_t faceVertex = 0; faceVertex < 3; ++faceVertex) {
-                std::string vertexDefinition;
-                s >> vertexDefinition;
-                std::istringstream v(vertexDefinition);
-                uint32_t elementIndices[3];
-                for (int32_t element = 0; element < 3; ++element) {
-                    std::string index;
-                    std::getline(v, index, '/');
-                    elementIndices[element] = std::stoi(index);
-                }
-                Vector4 position = positions[elementIndices[0] - 1];
-                Vector2 texcoord = texcoords[elementIndices[1] - 1];
-                Vector3 normal = normals[elementIndices[2] - 1];
-
-                position.x *= -1.0f;
-                normal.x *= -1.0f;
-
-                triangle[faceVertex] = { position, texcoord, normal };
-            }
-            modelData.vertices.push_back(triangle[2]);
-            modelData.vertices.push_back(triangle[1]);
-            modelData.vertices.push_back(triangle[0]);
-        }
-    }
-    return modelData;
 }

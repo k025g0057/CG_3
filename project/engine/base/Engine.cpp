@@ -12,7 +12,7 @@
 #include "../object3d/Object3d.h"
 #include "../object3d/object3dCommon.h"
 #include "../object3d/Model.h"
-#include "../object3d/ModelCommon.h"
+#include "../object3d/ModelManager.h"
 #include <cassert>
 #include <chrono>
 #include <dbghelp.h>
@@ -127,22 +127,21 @@ void Engine::Initialize(HINSTANCE hInstance, int nCmdShow, DirectXManager* direc
     directXManager_->Initialize(&winApp_, logStream_);
     TextureManager::GetInstance()->Initialize(directXManager_);
 
-    // モデルの形状と材質を一度だけ読み込み、2つのオブジェクトで共有する。
+    // モデルをファイル名で管理し、Object3dに割り当てる。
     object3dCommon_ = new Object3dCommon();
     object3dCommon_->Initialize(directXManager_);
-    modelCommon_ = new ModelCommon();
-    modelCommon_->Initialize(directXManager_);
-    model_ = new Model();
-    model_->Initialize(modelCommon_);
+    ModelManager::GetInstance()->Initialize(directXManager_);
+    ModelManager::GetInstance()->LoadModel("plane.obj");
+    ModelManager::GetInstance()->LoadModel("axis.obj");
+    model_ = ModelManager::GetInstance()->FindModel("axis.obj");
     object3d_ = new Object3d();
     object3d_->Initialize(object3dCommon_);
-    object3d_->SetModel(model_);
-    object3d_->SetTranslate({ -2.0f, -0.5f, 0.0f });
-    object3d2_ = new Object3d();
-    object3d2_->Initialize(object3dCommon_);
-    object3d2_->SetModel(model_);
-    object3d2_->SetTranslate({ 2.0f, -0.5f, 0.0f });
-    object3d2_->SetRotate({ 0.0f, 0.0f, 0.35f });
+    object3d_->SetModel("axis.obj");
+    object3d_->SetTranslate({ 2.0f, -1.0f, 0.0f });
+    leftObject3d_ = new Object3d();
+    leftObject3d_->Initialize(object3dCommon_);
+    leftObject3d_->SetModel("plane.obj");
+    leftObject3d_->SetTranslate({ -2.0f, -0.5f, 0.0f });
 
     InitializePipeline();
     InitializeResources();
@@ -580,16 +579,14 @@ void Engine::Update() {
 
     Matrix4x4 viewMatrix = debugCamera_.GetViewMatrix();
 
-    // 同じモデルを使う各オブジェクトのTransformを個別に更新する。
+    // 左の板と右の軸モデルを個別に回転させる。
     static const auto rotationStart = std::chrono::steady_clock::now();
     const float rotation = std::chrono::duration<float>(
         std::chrono::steady_clock::now() - rotationStart).count();
-    object3d_->SetRotate({ 0.0f, rotation, 0.0f });
-    // 画面に垂直な Z 軸を中心に、ハンドルのように反時計回りに回す。
-    constexpr float steeringAngularSpeed = 0.6f;
-    object3d2_->SetRotate({ 0.0f, 0.0f, rotation * steeringAngularSpeed });
+    leftObject3d_->SetRotate({ 0.0f, rotation, 0.0f });
+    object3d_->SetRotate({ 0.0f, 0.0f, 0.35f + rotation * 0.6f });
+    leftObject3d_->Update(projectionMatrix_);
     object3d_->Update(projectionMatrix_);
-    object3d2_->Update(projectionMatrix_);
 
     for (uint32_t index = 0; index < kNumInstance; ++index) {
         Matrix4x4 worldMatrix = MakeAffineMatrix(
@@ -640,9 +637,9 @@ void Engine::Draw() {
     directXManager_->GetCommandList()->SetGraphicsRootSignature(rootSignature_.Get());
     directXManager_->GetCommandList()->SetPipelineState(graphicsPipelineState_.Get());
 
-    // 2つのObject3dが同じModelを描画する。
+    // Object3dに割り当てたモデルを描画する。
+    leftObject3d_->Draw();
     object3d_->Draw();
-    object3d2_->Draw();
 
     if (drawSphere_) {
         // チェックが入っているときは球を描画（通常PSO）
@@ -679,15 +676,13 @@ void Engine::Draw() {
 
 void Engine::Finalize() {
     // 参照するオブジェクトを先に破棄する。
-    delete object3d2_;
-    object3d2_ = nullptr;
+    delete leftObject3d_;
+    leftObject3d_ = nullptr;
     delete object3d_;
     object3d_ = nullptr;
 
-    delete model_;
     model_ = nullptr;
-    delete modelCommon_;
-    modelCommon_ = nullptr;
+    ModelManager::GetInstance()->Finalize();
 
     delete object3dCommon_;
     object3dCommon_ = nullptr;

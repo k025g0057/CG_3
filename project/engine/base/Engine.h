@@ -24,7 +24,6 @@ class SpriteCommon;
 class Object3d;
 class Object3dCommon;
 class Model;
-class ModelCommon;
 
 struct TransformationMatrix {
     Matrix4x4 wvp;
@@ -117,8 +116,7 @@ private:
     SpriteCommon* spriteCommon_ = nullptr;
     Object3dCommon* object3dCommon_ = nullptr;
     Object3d* object3d_ = nullptr;
-    Object3d* object3d2_ = nullptr;
-    ModelCommon* modelCommon_ = nullptr;
+    Object3d* leftObject3d_ = nullptr;
     Model* model_ = nullptr;
 
     DebugCamera debugCamera_;

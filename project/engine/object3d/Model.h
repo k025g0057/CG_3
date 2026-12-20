@@ -32,7 +32,8 @@ public:
 		Matrix4x4 uvTransform;
 	};
 
-	void Initialize(ModelCommon* modelCommon);
+	void Initialize(ModelCommon* modelCommon, const std::string& directoryPath,
+		const std::string& filename);
 	void Draw();
 	Material* GetMaterialData() { return materialData_; }
 	D3D12_GPU_VIRTUAL_ADDRESS GetMaterialGPUAddress() const {

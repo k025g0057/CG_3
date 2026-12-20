@@ -7,9 +7,10 @@
 #include <fstream>
 #include <sstream>
 
-void Model::Initialize(ModelCommon* modelCommon) {
+void Model::Initialize(ModelCommon* modelCommon, const std::string& directoryPath,
+	const std::string& filename) {
 	modelCommon_ = modelCommon;
-	modelData_ = LoadObjFile("resources", "plane.obj");
+	modelData_ = LoadObjFile(directoryPath, filename);
 
 	TextureManager* textureManager = TextureManager::GetInstance();
 	textureManager->LoadTexture(modelData_.material.textureFilePath);

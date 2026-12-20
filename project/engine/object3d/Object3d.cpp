@@ -1,7 +1,12 @@
 #include "Object3d.h"
 #include "object3dCommon.h"
 #include "Model.h"
+#include "ModelManager.h"
 #include "../base/DirectXManager.h"
+
+void Object3d::SetModel(const std::string& filePath) {
+	model_ = ModelManager::GetInstance()->FindModel(filePath);
+}
 
 void Object3d::Initialize(Object3dCommon* object3dCommon) {
 	object3dCommon_ = object3dCommon;

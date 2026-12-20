@@ -210,6 +210,7 @@ copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(TargetDir)dx
     <ClCompile Include="engine\object3d\Object3d.cpp" />
     <ClCompile Include="engine\object3d\Model.cpp" />
     <ClCompile Include="engine\object3d\ModelCommon.cpp" />
+    <ClCompile Include="engine\object3d\ModelManager.cpp" />
     <ClCompile Include="engine\object3d\object3dCommon.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -271,6 +272,7 @@ copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(TargetDir)dx
     <ClInclude Include="engine\object3d\Object3d.h" />
     <ClInclude Include="engine\object3d\Model.h" />
     <ClInclude Include="engine\object3d\ModelCommon.h" />
+    <ClInclude Include="engine\object3d\ModelManager.h" />
     <ClInclude Include="engine\object3d\object3dCommon.h" />
   </ItemGroup>
   <ItemGroup>

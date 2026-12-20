@@ -11,6 +11,8 @@
 #include "../sprite/SpriteCommon.h"
 #include "../object3d/Object3d.h"
 #include "../object3d/object3dCommon.h"
+#include "../object3d/Model.h"
+#include "../object3d/ModelCommon.h"
 #include <cassert>
 #include <chrono>
 #include <dbghelp.h>
@@ -125,11 +127,22 @@ void Engine::Initialize(HINSTANCE hInstance, int nCmdShow, DirectXManager* direc
     directXManager_->Initialize(&winApp_, logStream_);
     TextureManager::GetInstance()->Initialize(directXManager_);
 
-    // 3D共通部とObject3dを先に初期化し、モデルデータを読み込む。
+    // モデルの形状と材質を一度だけ読み込み、2つのオブジェクトで共有する。
     object3dCommon_ = new Object3dCommon();
     object3dCommon_->Initialize(directXManager_);
+    modelCommon_ = new ModelCommon();
+    modelCommon_->Initialize(directXManager_);
+    model_ = new Model();
+    model_->Initialize(modelCommon_);
     object3d_ = new Object3d();
     object3d_->Initialize(object3dCommon_);
+    object3d_->SetModel(model_);
+    object3d_->SetTranslate({ -2.0f, -0.5f, 0.0f });
+    object3d2_ = new Object3d();
+    object3d2_->Initialize(object3dCommon_);
+    object3d2_->SetModel(model_);
+    object3d2_->SetTranslate({ 2.0f, -0.5f, 0.0f });
+    object3d2_->SetRotate({ 0.0f, 0.0f, 0.35f });
 
     InitializePipeline();
     InitializeResources();
@@ -499,7 +512,10 @@ void Engine::Update() {
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
 
-    ImGui::ShowDemoWindow();
+    ImGui::SetNextWindowPos(
+        ImVec2(static_cast<float>(WinApp::kClientWidth) - 336.0f, 32.0f),
+        ImGuiCond_Once);
+    ImGui::SetNextWindowSize(ImVec2(320.0f, 230.0f), ImGuiCond_Once);
     ImGui::Begin("Settings");
 
     ImGui::Checkbox("Draw Sphere", &drawSphere_);
@@ -507,13 +523,13 @@ void Engine::Update() {
    
 
     ImGui::ColorEdit4(
-        "color", &object3d_->GetMaterialData()->color.x,
+        "color", &model_->GetMaterialData()->color.x,
         ImGuiColorEditFlags_Uint8);
 
     bool enableLightingBool =
-        (object3d_->GetMaterialData()->enableLighting != 0);
+        (model_->GetMaterialData()->enableLighting != 0);
     if (ImGui::Checkbox("enableLighting", &enableLightingBool)) {
-        object3d_->GetMaterialData()->enableLighting = enableLightingBool ? 1 : 0;
+        model_->GetMaterialData()->enableLighting = enableLightingBool ? 1 : 0;
     }
 
     Vector4 spriteColor = sprite->GetColor();
@@ -564,7 +580,16 @@ void Engine::Update() {
 
     Matrix4x4 viewMatrix = debugCamera_.GetViewMatrix();
 
+    // 同じモデルを使う各オブジェクトのTransformを個別に更新する。
+    static const auto rotationStart = std::chrono::steady_clock::now();
+    const float rotation = std::chrono::duration<float>(
+        std::chrono::steady_clock::now() - rotationStart).count();
+    object3d_->SetRotate({ 0.0f, rotation, 0.0f });
+    // 画面に垂直な Z 軸を中心に、ハンドルのように反時計回りに回す。
+    constexpr float steeringAngularSpeed = 0.6f;
+    object3d2_->SetRotate({ 0.0f, 0.0f, rotation * steeringAngularSpeed });
     object3d_->Update(projectionMatrix_);
+    object3d2_->Update(projectionMatrix_);
 
     for (uint32_t index = 0; index < kNumInstance; ++index) {
         Matrix4x4 worldMatrix = MakeAffineMatrix(
@@ -615,8 +640,9 @@ void Engine::Draw() {
     directXManager_->GetCommandList()->SetGraphicsRootSignature(rootSignature_.Get());
     directXManager_->GetCommandList()->SetPipelineState(graphicsPipelineState_.Get());
 
-    // Object3dが自身の頂点・マテリアル・テクスチャを設定してモデルを描画する。
+    // 2つのObject3dが同じModelを描画する。
     object3d_->Draw();
+    object3d2_->Draw();
 
     if (drawSphere_) {
         // チェックが入っているときは球を描画（通常PSO）
@@ -624,7 +650,7 @@ void Engine::Draw() {
         directXManager_->GetCommandList()->SetPipelineState(graphicsPipelineState_.Get());
 
         directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(
-            0, object3d_->GetMaterialGPUAddress());
+            0, model_->GetMaterialGPUAddress());
         directXManager_->GetCommandList()->SetGraphicsRootConstantBufferView(
             1, object3d_->GetTransformationMatrixGPUAddress());
         directXManager_->GetCommandList()->SetGraphicsRootDescriptorTable(2, useMonsterBall_ ? textureSrvHandleGPU2_ : textureSrvHandleGPU_);
@@ -635,7 +661,7 @@ void Engine::Draw() {
         directXManager_->GetCommandList()->IASetVertexBuffers(0, 1, &vertexBufferViewSphere_);
         directXManager_->GetCommandList()->DrawInstanced(kNumSphereVertices_, 1, 0, 0);
     }
-    // 10枚の板ポリはSpriteクラスの通常描画で表示する。
+    // Spriteは3D描画の後に表示する。
 
 #ifdef USE_IMGUI
     ImGui::Render();
@@ -652,9 +678,16 @@ void Engine::Draw() {
 }
 
 void Engine::Finalize() {
-    // 個別オブジェクトを先に破棄し、依存先の共通部を後から破棄する。
+    // 参照するオブジェクトを先に破棄する。
+    delete object3d2_;
+    object3d2_ = nullptr;
     delete object3d_;
     object3d_ = nullptr;
+
+    delete model_;
+    model_ = nullptr;
+    delete modelCommon_;
+    modelCommon_ = nullptr;
 
     delete object3dCommon_;
     object3dCommon_ = nullptr;
